@@ -9,8 +9,34 @@ const SKILLS_DICTIONARY = [
   'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Cassandra', 'Supabase', 'Firebase',
   'Docker', 'Kubernetes', 'AWS', 'Azure', 'GCP', 'Vercel', 'Netlify', 'Git', 'GitHub',
   'GraphQL', 'REST API', 'WebSockets', 'WebGL', 'Three.js', 'Framer Motion',
-  'Figma', 'UI/UX', 'Jest', 'Cypress', 'CI/CD', 'Docker', 'Linux'
+  'Figma', 'UI/UX', 'Jest', 'Cypress', 'CI/CD', 'Docker', 'Linux',
+  'Cloud Computing', 'VPC', 'Security groups', 'Firewalls', 'NACL', 'TCP/IP', 'SSL', 'SMTP', 'Cloud'
 ];
+
+export function normalizeSpacedText(text: string): string {
+  const lines = text.split('\n');
+  const normalizedLines = lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return '';
+
+    // Count single-character tokens to detect spaced-out text
+    const tokens = trimmed.split(/\s+/);
+    if (tokens.length <= 1) return trimmed;
+
+    const singleCharCount = tokens.filter(t => t.length === 1).length;
+    const ratio = singleCharCount / tokens.length;
+
+    // If more than 60% of tokens are single characters, we normalize it
+    if (ratio > 0.6) {
+      // Split by double spaces (or 2+ spaces)
+      const parts = trimmed.split(/\s{2,}/);
+      const cleanedParts = parts.map(part => part.replace(/\s+/g, ''));
+      return cleanedParts.join(' ');
+    }
+    return trimmed;
+  });
+  return normalizedLines.join('\n');
+}
 
 export function parseResumeText(text: string): Partial<PortfolioDetails> {
   const result: Partial<PortfolioDetails> = {
@@ -21,7 +47,8 @@ export function parseResumeText(text: string): Partial<PortfolioDetails> {
     customSections: []
   };
 
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+  const normalizedText = normalizeSpacedText(text);
+  const lines = normalizedText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
   if (lines.length === 0) return result;
 
   // 1. Parse Personal Details
@@ -30,32 +57,32 @@ export function parseResumeText(text: string): Partial<PortfolioDetails> {
   // Name is typically the first line
   personal.name = lines[0].slice(0, 50);
 
-  // Email regex
+  // Email regex from normalized text (space resolved)
   const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-  const emails = text.match(emailRegex);
+  const emails = normalizedText.match(emailRegex);
   if (emails && emails.length > 0) {
     personal.email = emails[0];
   }
 
-  // Phone regex
+  // Phone regex from normalized text (space resolved)
   const phoneRegex = /(\+?\d{1,4}[-.\s]??)?(\(?\d{2,3}\)?[-.\s]??)?\d{3,4}[-.\s]??\d{4}/g;
-  const phones = text.match(phoneRegex);
+  const phones = normalizedText.match(phoneRegex);
   if (phones && phones.length > 0) {
     personal.phone = phones[0];
   }
 
-  // Location search (e.g. City, State or City, Country)
-  const locationRegex = /[A-Z][a-zA-Z\s]+,\s[A-Z]{2,}/g;
-  const locations = text.match(locationRegex);
+  // Location search (e.g. City, State or City, Country or Comma separated location)
+  const locationRegex = /[A-Za-z\s]+,\s*[A-Za-z\s]+(?:-\d+)?/g;
+  const locations = normalizedText.match(locationRegex);
   if (locations && locations.length > 0) {
-    personal.location = locations[0];
+    personal.location = locations[0].trim();
   }
 
   result.personal = personal;
 
   // 2. Parse Skills (Dictionary Match)
   const skillsFound = new Set<string>();
-  const lowerText = text.toLowerCase();
+  const lowerText = normalizedText.toLowerCase();
   
   SKILLS_DICTIONARY.forEach(skill => {
     // Word boundary check to avoid partial matches
@@ -138,9 +165,9 @@ export function parseResumeText(text: string): Partial<PortfolioDetails> {
       let currentProj: Partial<Project> | null = null;
 
       for (const line of sec.content) {
-        // Project title is usually capitalized short lines
+        // Project title is usually capitalized short lines (under 20 words, no period at end)
         const wordCount = line.split(/\s+/).length;
-        if (wordCount < 6 && line.match(/^[A-Z]/)) {
+        if (wordCount < 20 && line.match(/^[A-Z]/) && !line.endsWith('.')) {
           if (currentProj && currentProj.title) {
             projList.push(currentProj as Project);
           }
@@ -169,20 +196,52 @@ export function parseResumeText(text: string): Partial<PortfolioDetails> {
 
     } else if (sec.title === 'education') {
       const eduList: Education[] = [];
+      const degrees: string[] = [];
+      const schools: string[] = [];
+      const years: string[] = [];
+
       sec.content.forEach(line => {
+        const lowerLine = line.toLowerCase();
         const yearMatch = line.match(/\b(19|20)\d{2}\b/g);
+
         if (yearMatch && yearMatch.length > 0) {
-          eduList.push({
-            degree: line.split(/,|-|–/)[0]?.trim() || 'Degree',
-            school: line.split(/,|-|–/)[1]?.trim() || 'University',
-            year: yearMatch[0]
-          });
+          years.push(line.match(/\b\d{4}.*?(?:\b\d{4}\b|Present|present)/g)?.[0] || yearMatch[0]);
+        } else if (
+          lowerLine.includes('bachelor') || 
+          lowerLine.includes('master') || 
+          lowerLine.includes('science') ||
+          lowerLine.includes('degree') ||
+          lowerLine.includes('b.sc') ||
+          lowerLine.includes('m.sc') ||
+          lowerLine.includes('b.tech') ||
+          lowerLine.includes('engineering') ||
+          lowerLine.includes('technology') ||
+          lowerLine.includes('diploma') ||
+          lowerLine.includes('school')
+        ) {
+          degrees.push(line);
+        } else if (
+          lowerLine.includes('college') ||
+          lowerLine.includes('university') ||
+          lowerLine.includes('institute') ||
+          lowerLine.includes('park') ||
+          lowerLine.includes('campus')
+        ) {
+          schools.push(line);
         }
       });
+
+      const maxCount = Math.max(degrees.length, schools.length, years.length);
+      for (let i = 0; i < maxCount; i++) {
+        eduList.push({
+          degree: degrees[i] || 'Degree',
+          school: schools[i] || 'University',
+          year: years[i] || '2025'
+        });
+      }
       result.education = eduList;
 
     } else if (sec.title === 'certifications') {
-      // Treat custom things as customSections
       const customList: CustomSection[] = [];
       const items: any[] = [];
       
@@ -207,7 +266,6 @@ export function parseResumeText(text: string): Partial<PortfolioDetails> {
     }
   });
 
-  // If any parsed section is completely empty, supply default arrays to prevent crashes
   if (!result.experience || result.experience.length === 0) delete result.experience;
   if (!result.projects || result.projects.length === 0) delete result.projects;
   if (!result.education || result.education.length === 0) delete result.education;
