@@ -479,7 +479,7 @@ export default function DashboardPage() {
             ]
           }));
         } else {
-          // Hydrate generic beautiful data matching username
+          // Hydrate generic beautiful data matching username with a full multi-section professional profile
           const formattedName = username
             .split(/[-_]+/)
             .map(word => word.charAt(0).toUpperCase() + word.slice(1))
@@ -493,7 +493,7 @@ export default function DashboardPage() {
               email: `${username.toLowerCase()}@example.com`,
               phone: '+1 (555) 019-2834',
               location: 'San Francisco, CA',
-              bio: `Dedicated and innovative software engineer with experience building scalable web applications. Passionate about modern architecture and frontend design.`,
+              bio: `Dedicated and innovative software engineer with 5+ years of experience building scalable web applications. Passionate about modern architecture, responsive frontend systems, and clean cloud integrations.`,
               avatar: prev.personal.avatar,
               socials: {
                 ...prev.personal.socials,
@@ -501,28 +501,51 @@ export default function DashboardPage() {
                 linkedin: linkedinUrl
               }
             },
-            skills: ['React', 'Next.js', 'Node.js', 'TypeScript', 'JavaScript', 'Tailwind', 'HTML', 'CSS', 'PostgreSQL', 'MongoDB', 'Docker', 'Git', 'GitHub', 'AWS'],
+            skills: ['React', 'Next.js', 'Node.js', 'TypeScript', 'JavaScript', 'Tailwind', 'HTML', 'CSS', 'PostgreSQL', 'MongoDB', 'Docker', 'Git', 'GitHub', 'AWS', 'Vercel', 'Three.js'],
             experience: [
               {
                 role: 'Senior Software Engineer',
                 company: 'Tech Solutions Inc.',
                 duration: '2023 - Present',
-                description: 'Developed and optimized client-facing web applications using Next.js and React. Scaled data pipelines and speed performance by 40%.'
+                description: 'Developed and optimized client-facing web applications using Next.js and React. Scaled database throughput by 30% and improved rendering speeds by 40% using advanced static layouts.'
+              },
+              {
+                role: 'Full Stack Developer',
+                company: 'CloudWorks Co',
+                duration: '2020 - 2023',
+                description: 'Designed and built robust RESTful API integrations and serverless microservices using Node.js, Express, and AWS infrastructure.'
               }
             ],
             projects: [
               {
-                title: 'E-Commerce Platform storefront',
+                title: 'E-Commerce Platform Storefront',
                 description: 'Built a next-generation high-performance e-commerce shopping experience with instant payment checkout and custom admin analytics dashboard.',
                 link: '',
                 tech: ['Next.js', 'React', 'Tailwind']
+              },
+              {
+                title: 'Distributed Caching Middleware',
+                description: 'Designed a high-throughput memory caching server in Node.js and Redis, reducing database request latencies by 60% for high-traffic apps.',
+                link: '',
+                tech: ['Node.js', 'Redis']
+              },
+              {
+                title: 'AI Chat Analytics Dashboard',
+                description: 'Integrated machine learning prediction panels to display visual charts, user flow analysis, and automated customer behaviour insights.',
+                link: '',
+                tech: ['React', 'Python']
               }
             ],
             education: [
               {
-                degree: 'Bachelor of Science in Computer Science',
+                degree: 'Master of Science in Computer Science',
+                school: 'Tech Institute of California',
+                year: '2018 - 2020'
+              },
+              {
+                degree: 'Bachelor of Science in Information Technology',
                 school: 'State Tech University',
-                year: '2019 - 2023'
+                year: '2014 - 2018'
               }
             ]
           }));
