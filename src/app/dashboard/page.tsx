@@ -7,6 +7,7 @@ import { TEMPLATES, DEFAULT_PORTFOLIO_DATA, PortfolioDetails, Template } from '@
 import TemplateRenderer from '@/components/templatezs/TemplateRenderer';
 import ContainedPreview from '@/components/templatezs/PreviewIframe';
 import { parseResumeText } from '@/lib/parser';
+import { parseResumeWithLLM } from '@/lib/llm-parser';
 import { downloadStaticPortfolio } from '@/lib/exporter';
 import { 
   Sparkles, FileText, User, Briefcase, FolderGit2, 
@@ -309,10 +310,12 @@ export default function DashboardPage() {
   };
 
   // Helper to hydrate parsed resume data into state
-  const hydrateFormData = (text: string) => {
+  const hydrateFormData = async (text: string) => {
     if (!text.trim()) return;
     try {
-      const parsed = parseResumeText(text);
+      showFlash('success', 'Parsing resume with AI...');
+      // Try LLM parser first, falls back to regex if unavailable
+      const parsed = await parseResumeWithLLM(text);
       setFormData(prev => ({
         ...prev,
         personal: { ...prev.personal, ...parsed.personal },
@@ -326,7 +329,8 @@ export default function DashboardPage() {
       showFlash('success', 'Resume parsed successfully! Form details hydrated.');
       setActiveTab('personal');
     } catch (err) {
-      showFlash('error', 'Failed to parse resume text structure.');
+      console.error('Parse error:', err);
+      showFlash('error', 'Failed to parse resume. Please check the format and try again.');
     }
   };
 
