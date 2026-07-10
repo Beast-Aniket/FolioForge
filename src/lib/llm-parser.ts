@@ -49,15 +49,21 @@ export async function parseResumeWithLLM(
 
     if (!response.ok) {
       console.warn('LLM parser failed, falling back to regex parser');
-      return resumeText ? parseResumeWithRegex(resumeText) : {};
+      if (resumeText) {
+        return parseResumeWithRegex(resumeText);
+      }
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.error || 'LLM parsing failed on the server.');
     }
 
     const parsed = await response.json();
     return transformParsedData(parsed);
   } catch (error) {
     console.error('Error calling LLM parser:', error);
-    // Fallback to regex parser
-    return resumeText ? parseResumeWithRegex(resumeText) : {};
+    if (resumeText) {
+      return parseResumeWithRegex(resumeText);
+    }
+    throw error;
   }
 }
 
