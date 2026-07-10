@@ -208,9 +208,10 @@ ${resumeText}`
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
+        const detailedMsg = errorData.error?.message || 'Failed to parse resume with Gemini';
         console.error('Gemini API error:', errorData);
-        throw new Error('Failed to parse resume with Gemini');
+        throw new Error(`Gemini API error: ${detailedMsg}`);
       }
 
       const resData = await response.json();
