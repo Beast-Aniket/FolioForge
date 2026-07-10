@@ -166,6 +166,13 @@ const TechStack = () => {
     );
   }, []);
 
+  // Pre-compute stable random material indices once to avoid impure render calls
+  const sphereMaterialIndices = useMemo(
+    () => spheres.map(() => Math.floor(Math.random() * materials.length)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [materials.length]
+  );
+
   return (
     <div className="techstack">
       <h2> My Techstack</h2>
@@ -193,7 +200,7 @@ const TechStack = () => {
             <SphereGeo
               key={i}
               {...props}
-              material={materials[Math.floor(Math.random() * materials.length)]}
+              material={materials[sphereMaterialIndices[i]]}
               isActive={isActive}
             />
           ))}

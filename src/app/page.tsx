@@ -10,8 +10,12 @@ export default function LandingPage() {
   const router = useRouter();
   const [showAllTemplates, setShowAllTemplates] = useState(false);
 
-  const handleStart = () => {
-    router.push('/auth');
+  const handleStart = (action?: string | React.MouseEvent) => {
+    if (action && typeof action === 'string') {
+      router.push(`/auth?action=${action}`);
+    } else {
+      router.push('/auth');
+    }
   };
 
   const visibleTemplates = showAllTemplates ? TEMPLATES : TEMPLATES.slice(0, 3);
@@ -412,7 +416,7 @@ export default function LandingPage() {
                     <p className="text-xs text-stone-500 leading-relaxed font-light">{tmpl.description}</p>
                     
                     <button
-                      onClick={handleStart}
+                      onClick={() => handleStart(tmpl.isPremium ? 'upgrade' : '')}
                       className="w-full py-3 bg-stone-100 hover:bg-stone-900 hover:text-white border border-stone-200 hover:border-stone-900 text-stone-700 font-bold text-xs rounded-xl transition-all mt-4 cursor-pointer"
                     >
                       Select Theme
@@ -494,7 +498,7 @@ export default function LandingPage() {
             </div>
             
             <button
-              onClick={handleStart}
+              onClick={() => handleStart('upgrade')}
               className="w-full py-3 bg-stone-950 hover:bg-stone-850 text-white font-bold text-sm rounded-xl shadow-lg transition-all"
             >
               Unlock Premium Access

@@ -58,20 +58,148 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if LLM API key is available
-    const apiKey = process.env.OPENAI_API_KEY;
+    // Check which LLM API key is available (Prefer Gemini as the free tier option)
+    const geminiKey = process.env.GEMINI_API_KEY;
+    const openAiKey = process.env.OPENAI_API_KEY;
     const apiBase = process.env.OPENAI_API_BASE || 'https://api.openai.com/v1';
 
-    if (!apiKey) {
-      // If no API key, return error (frontend will fallback to regex parser)
+    if (!geminiKey && !openAiKey) {
+      // If no API key, return error (frontend will fallback to client-side regex parser)
       return NextResponse.json(
         { error: 'LLM service not configured' },
-        { status: 503 }
+        { status: 550 }
       );
     }
 
-    // Create prompt for LLM to parse resume
-    const systemPrompt = `You are an expert resume parser. Extract structured data from the provided resume text.
+    let parsed: ParsedData;
+
+    if (geminiKey) {
+      // 1. Google Gemini AI REST Integration (Free Tier)
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
+      
+      const prompt = `You are an expert resume parser. Extract structured data from the provided resume text. 
+Do NOT summarize or shorten job descriptions or project text; extract all details, accomplishments, tasks, metrics, and bullet points comprehensively from the text to populate a highly detailed professional portfolio.
+
+Resume Text to Parse:
+${resumeText}`;
+
+      const response = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{ text: prompt }]
+          }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                personal: {
+                  type: "OBJECT",
+                  properties: {
+                    name: { type: "STRING" },
+                    title: { type: "STRING" },
+                    email: { type: "STRING" },
+                    phone: { type: "STRING" },
+                    location: { type: "STRING" },
+                    bio: { type: "STRING" }
+                  },
+                  required: ["name", "title"]
+                },
+                skills: {
+                  type: "ARRAY",
+                  items: { type: "STRING" }
+                },
+                experience: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      role: { type: "STRING" },
+                      company: { type: "STRING" },
+                      duration: { type: "STRING" },
+                      description: { type: "STRING" }
+                    },
+                    required: ["role", "company", "duration", "description"]
+                  }
+                },
+                projects: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      title: { type: "STRING" },
+                      description: { type: "STRING" },
+                      tech: {
+                        type: "ARRAY",
+                        items: { type: "STRING" }
+                      },
+                      link: { type: "STRING" }
+                    },
+                    required: ["title", "description"]
+                  }
+                },
+                education: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      degree: { type: "STRING" },
+                      school: { type: "STRING" },
+                      year: { type: "STRING" }
+                    },
+                    required: ["degree", "school", "year"]
+                  }
+                },
+                certifications: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      title: { type: "STRING" },
+                      items: {
+                        type: "ARRAY",
+                        items: {
+                          type: "OBJECT",
+                          properties: {
+                            name: { type: "STRING" },
+                            issuer: { type: "STRING" },
+                            date: { type: "STRING" }
+                          },
+                          required: ["name"]
+                        }
+                      }
+                    },
+                    required: ["title", "items"]
+                  }
+                }
+              },
+              required: ["personal", "skills", "experience", "projects", "education"]
+            }
+          }
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        console.error('Gemini API error:', errorData);
+        throw new Error('Failed to parse resume with Gemini');
+      }
+
+      const resData = await response.json();
+      const contentText = resData.candidates?.[0]?.content?.parts?.[0]?.text;
+      
+      if (!contentText) {
+        throw new Error('No content returned from Gemini');
+      }
+
+      parsed = JSON.parse(contentText);
+    } else {
+      // 2. OpenAI Integration (Fallback Option)
+      const systemPrompt = `You are an expert resume parser. Extract structured data from the provided resume text. Do NOT summarize or shorten job descriptions or project text; extract all details, accomplishments, tasks, metrics, and bullet points comprehensively from the text.
 Return a JSON object with the following structure:
 {
   "personal": {
@@ -118,59 +246,56 @@ Return a JSON object with the following structure:
       ]
     }
   ]
-}
+}`;
 
-Extract all relevant information. Be thorough but accurate. If information is not present, use null or empty arrays.`;
+      const userPrompt = `Parse this resume:\n\n${resumeText}`;
 
-    const userPrompt = `Parse this resume:\n\n${resumeText}`;
+      const response = await fetch(`${apiBase}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${openAiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'gpt-4-turbo-preview',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 2000,
+        }),
+      });
 
-    // Call LLM API
-    const response = await fetch(`${apiBase}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4-turbo-preview',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.3,
-        max_tokens: 2000,
-      }),
-    });
+      if (!response.ok) {
+        const errorData = await response.json();
+        console.error('LLM API error:', errorData);
+        return NextResponse.json(
+          { error: 'Failed to parse resume with LLM' },
+          { status: 500 }
+        );
+      }
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      console.error('LLM API error:', errorData);
-      return NextResponse.json(
-        { error: 'Failed to parse resume with LLM' },
-        { status: 500 }
-      );
+      const data = await response.json();
+      const content = data.choices[0]?.message?.content;
+
+      if (!content) {
+        return NextResponse.json(
+          { error: 'No response from LLM' },
+          { status: 500 }
+        );
+      }
+
+      let jsonStr = content;
+      const jsonMatch = content.match(/```json\n?([\s\S]*?)\n?```/);
+      if (jsonMatch) {
+        jsonStr = jsonMatch[1];
+      } else if (content.startsWith('{')) {
+        jsonStr = content;
+      }
+
+      parsed = JSON.parse(jsonStr);
     }
-
-    const data = await response.json();
-    const content = data.choices[0]?.message?.content;
-
-    if (!content) {
-      return NextResponse.json(
-        { error: 'No response from LLM' },
-        { status: 500 }
-      );
-    }
-
-    // Extract JSON from response (LLM might wrap it in markdown code blocks)
-    let jsonStr = content;
-    const jsonMatch = content.match(/```json\n?([\s\S]*?)\n?```/);
-    if (jsonMatch) {
-      jsonStr = jsonMatch[1];
-    } else if (content.startsWith('{')) {
-      jsonStr = content;
-    }
-
-    const parsed: ParsedData = JSON.parse(jsonStr);
 
     // Validate and clean parsed data
     const cleanedData = cleanParsedData(parsed);

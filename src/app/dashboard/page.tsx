@@ -27,6 +27,11 @@ export default function DashboardPage() {
   // Toggle between dashboard overview and portfolio workspace editor
   const [showWorkspace, setShowWorkspace] = useState(false);
 
+  // Dashboard view selection (Overview vs My Account)
+  const [dashboardView, setDashboardView] = useState<'overview' | 'account'>('overview');
+  // Blocker Upgrade Modal state
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+
   // Form states
   const [username, setUsername] = useState('');
   const [templateId, setTemplateId] = useState('template-1');
@@ -104,6 +109,31 @@ export default function DashboardPage() {
 
     initSession();
   }, [router]);
+
+  // 1b. Check search parameters for automatic upgrade modal trigger
+  // Using a ref to store callback avoids pre-declaration reference issue (handleUpgradeOnly declared below)
+  const upgradeOnlyRef = React.useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (session) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const action = searchParams.get('action');
+      if (action === 'upgrade') {
+        // Switch to the account tab immediately
+        setShowWorkspace(false);
+        setDashboardView('account');
+
+        // Clean URL parameter so it doesn't trigger again on reload
+        const newUrl = window.location.pathname;
+        window.history.replaceState({}, '', newUrl);
+
+        // Initiate the payment modal via ref to avoid pre-declaration hoisting issue
+        setTimeout(() => {
+          upgradeOnlyRef.current?.();
+        }, 500);
+      }
+    }
+  }, [session]);
 
   // Load Razorpay dynamic script
   useEffect(() => {
@@ -645,8 +675,96 @@ export default function DashboardPage() {
     }
   };
 
+  const handleUpgradeOnly = async () => {
+    try {
+      setPayLoading(true);
+      const res = await fetch('/api/razorpay/order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          userId: session.user.id,
+          amount: 299
+        })
+      });
+
+      const orderData = await res.json();
+      if (!res.ok) throw new Error(orderData.error || 'Failed to initialize order.');
+
+      const options = {
+        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TAxv3tJQ8utBAc',
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'FolioForge Premium',
+        description: 'Upgrade account to unlock all templates, downloads, and deployments.',
+        order_id: orderData.id,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        handler: async function (response: any) {
+          try {
+            setPayLoading(true);
+            const verifyRes = await fetch('/api/razorpay/verify', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                userId: session.user.id
+              })
+            });
+
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok) throw new Error(verifyData.error || 'Failed to verify transaction.');
+
+            confetti({
+              particleCount: 150,
+              spread: 80,
+              origin: { y: 0.6 }
+            });
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            setProfile((prev: any) => ({ ...prev, is_premium: true }));
+            showFlash('success', 'Premium status unlocked successfully! Welcome to FolioForge Pro.');
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          } catch (verifyErr: any) {
+            showFlash('error', verifyErr.message || 'Payment verification failed.');
+          } finally {
+            setPayLoading(false);
+          }
+        },
+        prefill: {
+          name: profile?.full_name || '',
+          email: session.user.email || '',
+        },
+        theme: {
+          color: '#6366f1'
+        }
+      };
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rzp = new (window as any).Razorpay(options);
+      rzp.open();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } catch (err: any) {
+      showFlash('error', err.message || 'Payment initialization failed.');
+    } finally {
+      setPayLoading(false);
+    }
+  };
+  // Wire upgradeOnlyRef so the early useEffect can call this function via ref
+  upgradeOnlyRef.current = handleUpgradeOnly;
+
   // Deploy
   const handleDeploy = async () => {
+    const activeTemplate = TEMPLATES.find(t => t.id === templateId);
+    if (activeTemplate?.isPremium && !profile?.is_premium) {
+      setShowUpgradeModal(true);
+      return;
+    }
+
     if (!username.trim()) {
       showFlash('error', 'Please supply a unique username slug for deployment.');
       return;
@@ -676,6 +794,12 @@ export default function DashboardPage() {
   };
 
   const handleDownloadZip = async () => {
+    const activeTemplate = TEMPLATES.find(t => t.id === templateId);
+    if (activeTemplate?.isPremium && !profile?.is_premium) {
+      setShowUpgradeModal(true);
+      return;
+    }
+
     try {
       await downloadStaticPortfolio(templateId, formData);
       showFlash('success', 'Static HTML portfolio code zipped and downloaded.');
@@ -731,8 +855,11 @@ export default function DashboardPage() {
           {/* Side links list */}
           <nav className="flex flex-col gap-1">
             <button 
-              onClick={() => setShowWorkspace(false)}
-              className={`sidebar-link ${!showWorkspace ? 'active' : ''}`}
+              onClick={() => {
+                setShowWorkspace(false);
+                setDashboardView('overview');
+              }}
+              className={`sidebar-link ${!showWorkspace && dashboardView === 'overview' ? 'active' : ''}`}
             >
               <LayoutGrid className="w-4.5 h-4.5" /> Overview
             </button>
@@ -743,7 +870,7 @@ export default function DashboardPage() {
               }}
               className={`sidebar-link ${showWorkspace && activeTab !== 'template' ? 'active' : ''}`}
             >
-              <User className="w-4.5 h-4.5" /> Portfolios
+              <Briefcase className="w-4.5 h-4.5" /> Portfolios
             </button>
             <button 
               onClick={() => {
@@ -753,6 +880,15 @@ export default function DashboardPage() {
               className={`sidebar-link ${showWorkspace && activeTab === 'template' ? 'active' : ''}`}
             >
               <FolderGit2 className="w-4.5 h-4.5" /> Templates
+            </button>
+            <button 
+              onClick={() => {
+                setShowWorkspace(false);
+                setDashboardView('account');
+              }}
+              className={`sidebar-link ${!showWorkspace && dashboardView === 'account' ? 'active' : ''}`}
+            >
+              <User className="w-4.5 h-4.5" /> My Account
             </button>
             <button className="sidebar-link cursor-not-allowed">
               <BarChart2 className="w-4.5 h-4.5" /> Analytics
@@ -775,8 +911,8 @@ export default function DashboardPage() {
               </div>
               <button
                 onClick={() => {
-                  setShowWorkspace(true);
-                  setActiveTab('template');
+                  setShowWorkspace(false);
+                  setDashboardView('account');
                 }}
                 className="w-full py-2 bg-[#d2f83c] hover:bg-[#c2e82c] text-stone-950 font-bold text-xs rounded-xl shadow-md transition-colors"
               >
@@ -836,167 +972,266 @@ export default function DashboardPage() {
           
           {/* VIEW A: Clean dashboard overview matching reference image */}
           {!showWorkspace ? (
-            <div className="w-full h-full overflow-y-auto p-8 space-y-8 bg-[#fbfbfa]">
-              
-              {/* Message Banner */}
-              {message.text && (
-                <div className={`p-4 rounded-2xl border text-sm font-mono text-center max-w-3xl mx-auto ${
-                  message.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' : 'bg-red-500/10 border-red-500/20 text-red-700'
-                }`}>
-                  {message.text}
-                </div>
-              )}
+            dashboardView === 'overview' ? (
+              <div className="w-full h-full overflow-y-auto p-8 space-y-8 bg-[#fbfbfa]">
+                
+                {/* Message Banner */}
+                {message.text && (
+                  <div className={`p-4 rounded-2xl border text-sm font-mono text-center max-w-3xl mx-auto ${
+                    message.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' : 'bg-red-500/10 border-red-500/20 text-red-700'
+                  }`}>
+                    {message.text}
+                  </div>
+                )}
 
-              {/* Greeting Bar */}
-              <div className="flex justify-between items-end max-w-6xl mx-auto">
-                <div className="space-y-1.5 text-left">
-                  <span className="text-xs font-mono font-bold text-stone-400">Wednesday, 8 July</span>
-                  <h2 className="text-3xl font-black text-stone-900 tracking-tight">Good evening, {userName.split(' ')[0]}.</h2>
-                  <p className="text-sm text-stone-500 font-medium">Your portfolio had a rather good week.</p>
-                </div>
-                <button
-                  onClick={() => setShowWorkspace(true)}
-                  className="px-5 py-2.5 bg-stone-950 hover:bg-stone-850 text-white font-bold text-xs rounded-full shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  Create portfolio &rarr;
-                </button>
-              </div>
-
-              {/* Quick Start Section */}
-              <div className="space-y-4 max-w-6xl mx-auto text-left">
-                <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-stone-400">Quick start</h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  
-                  {/* Option 1: scratch */}
-                  <div 
-                    onClick={() => {
-                      setShowWorkspace(true);
-                      setActiveTab('personal');
-                    }}
-                    className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
+                {/* Greeting Bar */}
+                <div className="flex justify-between items-end max-w-6xl mx-auto">
+                  <div className="space-y-1.5 text-left">
+                    <span className="text-xs font-mono font-bold text-stone-400">Wednesday, 8 July</span>
+                    <h2 className="text-3xl font-black text-stone-900 tracking-tight">Good evening, {userName.split(' ')[0]}.</h2>
+                    <p className="text-sm text-stone-500 font-medium">Your portfolio had a rather good week.</p>
+                  </div>
+                  <button
+                    onClick={() => setShowWorkspace(true)}
+                    className="px-5 py-2.5 bg-stone-950 hover:bg-stone-850 text-white font-bold text-xs rounded-full shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                   >
-                    <div className="space-y-1">
-                      <h4 className="font-bold text-sm text-stone-900">Start from scratch</h4>
-                      <p className="text-xs text-stone-400">Open the visual editor</p>
-                    </div>
-                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-650 group-hover:bg-indigo-600 group-hover:text-white transition-colors duration-250">
-                      <Plus className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Option 2: Resume */}
-                  <div 
-                    onClick={() => {
-                      setShowWorkspace(true);
-                      setActiveTab('import');
-                    }}
-                    className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
-                  >
-                    <div className="space-y-1">
-                      <h4 className="font-bold text-sm text-stone-900">Upload your résumé</h4>
-                      <p className="text-xs text-stone-450">PDF or DOCX · 10MB max</p>
-                    </div>
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-650 group-hover:bg-emerald-600 group-hover:text-white transition-colors duration-250">
-                      <UploadCloud className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Option 3: Templates */}
-                  <div 
-                    onClick={() => {
-                      setShowWorkspace(true);
-                      setActiveTab('template');
-                    }}
-                    className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
-                  >
-                    <div className="space-y-1">
-                      <h4 className="font-bold text-sm text-stone-900">Browse templates</h4>
-                      <p className="text-xs text-stone-450">10 curated starting points</p>
-                    </div>
-                    <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-650 group-hover:bg-amber-600 group-hover:text-white transition-colors duration-250">
-                      <LayoutGrid className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                </div>
-              </div>
-
-              {/* Statistics Metric Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto text-left">
-                {/* Views */}
-                <div className="light-card p-6 rounded-3xl space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-stone-500 font-mono">TOTAL VIEWS</span>
-                    <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-650 rounded-full font-bold flex items-center gap-0.5">
-                      ↗ +18%
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="text-3xl font-extrabold text-stone-900">2,847</h3>
-                    <p className="text-[10px] font-mono text-stone-400 mt-1">Total views · last 30 days</p>
-                  </div>
+                    Create portfolio &rarr;
+                  </button>
                 </div>
 
-                {/* Clicks */}
-                <div className="light-card p-6 rounded-3xl space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-stone-500 font-mono">PROJECT CLICKS</span>
-                    <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-650 rounded-full font-bold flex items-center gap-0.5">
-                      ↗ +9%
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="text-3xl font-extrabold text-stone-900">482</h3>
-                    <p className="text-[10px] font-mono text-stone-400 mt-1">Project clicks · last 30 days</p>
-                  </div>
-                </div>
-
-                {/* Downloads */}
-                <div className="light-card p-6 rounded-3xl space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-stone-500 font-mono">RÉSUMÉ DOWNLOADS</span>
-                    <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-650 rounded-full font-bold flex items-center gap-0.5">
-                      ↗ +24%
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="text-3xl font-extrabold text-stone-900">126</h3>
-                    <p className="text-[10px] font-mono text-stone-400 mt-1">Résumé downloads · last 30 days</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Active Portfolio Preview card list */}
-              {isPublished && username && (
+                {/* Quick Start Section */}
                 <div className="space-y-4 max-w-6xl mx-auto text-left">
-                  <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-stone-400">Active portfolio</h3>
-                  <div className="light-card p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 max-w-md bg-gradient-to-tr from-white via-white to-indigo-50/25">
-                    <div className="space-y-2">
-                      <h4 className="font-bold text-stone-900 text-base">{formData.personal.name}</h4>
-                      <p className="text-xs font-mono text-stone-500">LIVE LINK // <a href={`/p/${username}`} target="_blank" className="text-indigo-600 underline">/p/{username}</a></p>
-                      <span className="inline-block text-[9px] font-bold font-mono px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-650 rounded-full uppercase">
-                        {TEMPLATES.find(t => t.id === templateId)?.name || 'Theme'}
+                  <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-stone-450">Quick start</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    
+                    {/* Option 1: scratch */}
+                    <div 
+                      onClick={() => {
+                        setShowWorkspace(true);
+                        setActiveTab('personal');
+                      }}
+                      className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
+                    >
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-sm text-stone-900">Start from scratch</h4>
+                        <p className="text-xs text-stone-400">Open the visual editor</p>
+                      </div>
+                      <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-650 group-hover:bg-indigo-600 group-hover:text-white transition-colors duration-250">
+                        <Plus className="w-5 h-5" />
+                      </div>
+                    </div>
+
+                    {/* Option 2: Resume */}
+                    <div 
+                      onClick={() => {
+                        setShowWorkspace(true);
+                        setActiveTab('import');
+                      }}
+                      className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
+                    >
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-sm text-stone-900">Upload your résumé</h4>
+                        <p className="text-xs text-stone-450">PDF or DOCX · 10MB max</p>
+                      </div>
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-650 group-hover:bg-emerald-600 group-hover:text-white transition-colors duration-250">
+                        <UploadCloud className="w-5 h-5" />
+                      </div>
+                    </div>
+
+                    {/* Option 3: Templates */}
+                    <div 
+                      onClick={() => {
+                        setShowWorkspace(true);
+                        setActiveTab('template');
+                      }}
+                      className="light-card p-6 rounded-3xl flex justify-between items-center cursor-pointer group"
+                    >
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-sm text-stone-900">Browse templates</h4>
+                        <p className="text-xs text-stone-450">10 curated starting points</p>
+                      </div>
+                      <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-650 group-hover:bg-amber-600 group-hover:text-white transition-colors duration-250">
+                        <LayoutGrid className="w-5 h-5" />
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+
+                {/* Statistics Metric Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto text-left">
+                  {/* Views */}
+                  <div className="light-card p-6 rounded-3xl space-y-4">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold text-stone-500 font-mono">TOTAL VIEWS</span>
+                      <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-650 rounded-full font-bold flex items-center gap-0.5">
+                        ↗ +18%
                       </span>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setShowWorkspace(true)}
-                        className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl shadow transition-colors flex items-center gap-1.5"
-                      >
-                        <User className="w-3.5 h-3.5" /> Edit
-                      </button>
-                      <a
-                        href={`/p/${username}`}
-                        target="_blank"
-                        className="p-2 border border-stone-200 hover:border-stone-400 bg-white rounded-xl transition-all text-stone-600 hover:text-stone-900 inline-flex items-center"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                    <div>
+                      <h3 className="text-3xl font-extrabold text-stone-900">2,847</h3>
+                      <p className="text-[10px] font-mono text-stone-400 mt-1">Total views · last 30 days</p>
+                    </div>
+                  </div>
+
+                  {/* Clicks */}
+                  <div className="light-card p-6 rounded-3xl space-y-4">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold text-stone-500 font-mono">PROJECT CLICKS</span>
+                      <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-655 rounded-full font-bold flex items-center gap-0.5">
+                        ↗ +9%
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-3xl font-extrabold text-stone-900">482</h3>
+                      <p className="text-[10px] font-mono text-stone-400 mt-1">Project clicks · last 30 days</p>
+                    </div>
+                  </div>
+
+                  {/* Downloads */}
+                  <div className="light-card p-6 rounded-3xl space-y-4">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-bold text-stone-500 font-mono">RÉSUMÉ DOWNLOADS</span>
+                      <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-100 text-[10px] font-mono text-emerald-655 rounded-full font-bold flex items-center gap-0.5">
+                        ↗ +24%
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-3xl font-extrabold text-stone-900">126</h3>
+                      <p className="text-[10px] font-mono text-stone-400 mt-1">Résumé downloads · last 30 days</p>
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
+
+                {/* Active Portfolio Preview card list */}
+                {isPublished && username && (
+                  <div className="space-y-4 max-w-6xl mx-auto text-left">
+                    <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-stone-400">Active portfolio</h3>
+                    <div className="light-card p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 max-w-md bg-gradient-to-tr from-white via-white to-indigo-50/25">
+                      <div className="space-y-2">
+                        <h4 className="font-bold text-stone-900 text-base">{formData.personal.name}</h4>
+                        <p className="text-xs font-mono text-stone-505 font-light">LIVE LINK // <a href={`/p/${username}`} target="_blank" className="text-indigo-600 underline">/p/{username}</a></p>
+                        <span className="inline-block text-[9px] font-bold font-mono px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-650 rounded-full uppercase">
+                          {TEMPLATES.find(t => t.id === templateId)?.name || 'Theme'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setShowWorkspace(true)}
+                          className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl shadow transition-colors flex items-center gap-1.5"
+                        >
+                          <User className="w-3.5 h-3.5" /> Edit
+                        </button>
+                        <a
+                          href={`/p/${username}`}
+                          target="_blank"
+                          className="p-2 border border-stone-200 hover:border-stone-400 bg-white rounded-xl transition-all text-stone-600 hover:text-stone-900 inline-flex items-center"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="w-full h-full overflow-y-auto p-8 bg-[#fbfbfa]">
+                <div className="max-w-3xl mx-auto space-y-8 text-left py-4">
+                  {/* My Account Header */}
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-mono font-bold text-stone-400">MANAGEMENT NODE</span>
+                    <h2 className="text-3xl font-black text-stone-900 tracking-tight">My Account</h2>
+                    <p className="text-sm text-stone-500 font-medium">Manage your subscription, credentials, and settings.</p>
+                  </div>
+
+                  {/* Profile & Status Card */}
+                  <div className="light-card p-8 rounded-3xl space-y-6 bg-white border border-stone-200">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 pb-6 border-b border-stone-100">
+                      <div className="flex items-center gap-4">
+                        <div className="w-16 h-16 rounded-full bg-indigo-100 border-2 border-indigo-200 flex items-center justify-center font-bold text-xl text-indigo-700">
+                          {userInitials}
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="font-bold text-lg text-stone-900">{userName}</h3>
+                          <p className="text-xs text-stone-400 font-mono">{session?.user.email}</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-start sm:items-end gap-1.5">
+                        <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider">Account Status</span>
+                        {profile?.is_premium ? (
+                          <span className="px-3.5 py-1 bg-gradient-to-r from-indigo-500 to-pink-500 text-white text-xs font-bold rounded-full shadow-sm flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5" /> PRO MEMBER
+                          </span>
+                        ) : (
+                          <span className="px-3.5 py-1 bg-stone-100 border border-stone-200 text-stone-500 text-xs font-bold rounded-full">
+                            FREE PLAN
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Dynamic Account Details & Actions */}
+                    {!profile?.is_premium ? (
+                      <div className="space-y-6 pt-2">
+                        <div className="bg-indigo-50/50 border border-indigo-100 p-5 rounded-2xl space-y-3">
+                          <h4 className="font-bold text-sm text-indigo-955 flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4 text-indigo-650" /> Upgrade to FolioForge Pro
+                          </h4>
+                          <p className="text-xs text-indigo-900/80 leading-relaxed">
+                            Unlock all 13 premium design templates, including interactive mouse-reactive 3D WebGL scenes, full static code downloads, custom CDN domains, and AI resume imports.
+                          </p>
+                          <div className="flex items-baseline gap-2 pt-2">
+                            <span className="text-3xl font-extrabold text-stone-900">₹299</span>
+                            <span className="text-xs text-stone-500 font-medium">One-time payment · lifetime access</span>
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={handleUpgradeOnly}
+                          disabled={payLoading}
+                          className="w-full sm:w-auto px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold text-xs rounded-xl shadow-lg hover:shadow-xl transition-all cursor-pointer flex items-center justify-center gap-2"
+                        >
+                          {payLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <>
+                              <Sparkles className="w-4 h-4" /> Upgrade Plan Now
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 pt-2">
+                        <div className="bg-emerald-50/50 border border-emerald-100 p-5 rounded-2xl space-y-2">
+                          <h4 className="font-bold text-sm text-emerald-955 flex items-center gap-1.5">
+                            <CheckCircle className="w-4 h-4 text-emerald-655" /> Premium Account Active
+                          </h4>
+                          <p className="text-xs text-emerald-900/80 leading-relaxed">
+                            Thank you for supporting FolioForge! You have full lifetime access to all 13 premium templates, static code downloading, direct hosting, and AI import features.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Settings & Credentials quick info */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="light-card p-6 rounded-3xl space-y-3 bg-white border border-stone-200">
+                      <h4 className="font-bold text-xs text-stone-400 font-mono uppercase tracking-wider">Security</h4>
+                      <p className="text-xs text-stone-500 leading-normal">Your account is secured via email authorization. To reset your passwords or change security preferences, trigger a security node reset.</p>
+                      <button className="text-xs text-indigo-600 font-bold hover:underline cursor-not-allowed">Reset Password &rarr;</button>
+                    </div>
+
+                    <div className="light-card p-6 rounded-3xl space-y-3 bg-white border border-stone-200">
+                      <h4 className="font-bold text-xs text-stone-400 font-mono uppercase tracking-wider">Need assistance?</h4>
+                      <p className="text-xs text-stone-500 leading-normal">Our system coordinators are available to assist with payment capture queries, custom domain mapping, or template troubleshooting.</p>
+                      <a href="mailto:support@folioforge.site" className="text-xs text-indigo-600 font-bold hover:underline inline-block">Contact Support &rarr;</a>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            )
           ) : (
             
             /* VIEW B: Split-pane workspace editor */
@@ -1053,44 +1288,29 @@ export default function DashboardPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {TEMPLATES.map((tmpl) => {
-                          const locked = isTemplateLocked(tmpl);
+                          const isLocked = tmpl.isPremium && !profile?.is_premium;
                           return (
                             <div
                               key={tmpl.id}
-                              onClick={() => !locked && setTemplateId(tmpl.id)}
+                              onClick={() => setTemplateId(tmpl.id)}
                               className={`group border rounded-2xl p-4 flex flex-col justify-between cursor-pointer transition-all relative ${
                                 templateId === tmpl.id 
                                   ? 'border-indigo-600 bg-indigo-50/10 shadow-sm' 
                                   : 'border-stone-200 bg-stone-50/20 hover:border-stone-400'
-                              } ${locked ? 'opacity-80' : ''}`}
+                              }`}
                             >
                               <div className="space-y-2">
                                 <div className="flex justify-between items-center">
                                   <h5 className="font-bold text-xs text-stone-900 font-sans">{tmpl.name}</h5>
                                   {tmpl.isPremium && (
-                                    <span className="text-[8px] font-bold font-mono bg-pink-100 text-pink-700 border border-pink-200 px-1.5 py-0.5 rounded-full uppercase">
+                                    <span className="text-[8px] font-bold font-mono bg-pink-100 text-pink-700 border border-pink-200 px-1.5 py-0.5 rounded-full uppercase flex items-center gap-1">
+                                      {isLocked && <Lock className="w-2.5 h-2.5 text-pink-700 animate-pulse" />}
                                       PRO
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[10px] text-stone-500 leading-normal font-light">{tmpl.description}</p>
+                                <p className="text-[10px] text-stone-505 leading-normal font-light">{tmpl.description}</p>
                               </div>
-
-                              {locked && (
-                                <div className="absolute inset-0 bg-white/95 backdrop-blur-xs flex flex-col justify-center items-center p-3 text-center rounded-2xl z-10">
-                                  <Lock className="w-4 h-4 text-pink-650 mb-1.5" />
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handlePayment(tmpl);
-                                    }}
-                                    disabled={payLoading}
-                                    className="px-3.5 py-1.5 bg-stone-900 hover:bg-stone-850 text-[10px] font-bold text-white rounded-lg shadow transition-all flex items-center gap-1"
-                                  >
-                                    {payLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Unlock all Premium templates'}
-                                  </button>
-                                </div>
-                              )}
                             </div>
                           );
                         })}
@@ -1669,14 +1889,25 @@ export default function DashboardPage() {
                     onClick={handleDownloadZip}
                     className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
                   >
-                    <Download className="w-3.5 h-3.5" /> Download ZIP
+                    {TEMPLATES.find(t => t.id === templateId)?.isPremium && !profile?.is_premium ? (
+                      <Lock className="w-3.5 h-3.5 text-stone-500" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    Download ZIP
                   </button>
                   <button
                     onClick={handleDeploy}
                     disabled={saveLoading}
                     className="px-4 py-2 bg-stone-950 hover:bg-stone-850 text-white font-bold text-xs rounded-xl transition-all shadow flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    {saveLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                    {saveLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : TEMPLATES.find(t => t.id === templateId)?.isPremium && !profile?.is_premium ? (
+                      <Lock className="w-3.5 h-3.5 text-white/80" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5" />
+                    )}
                     Deploy Live
                   </button>
                 </div>
@@ -1767,6 +1998,56 @@ export default function DashboardPage() {
           {/* Main content body */}
           <div className="flex-1 w-full overflow-y-auto">
             <TemplateRenderer templateId={templateId} data={formData} isPreview={false} />
+          </div>
+        </div>
+      )}
+      {/* Upgrade Plan blocker modal popup */}
+      {showUpgradeModal && (
+        <div className="fixed inset-0 z-[100000] bg-slate-950/65 backdrop-blur-sm flex justify-center items-center p-6 animate-fade-in">
+          <div className="w-full max-w-md bg-white border border-stone-200/80 rounded-3xl p-8 relative shadow-2xl flex flex-col space-y-6 text-left">
+            <button
+              onClick={() => setShowUpgradeModal(false)}
+              className="absolute top-4 right-4 p-1.5 hover:bg-stone-100 text-stone-400 hover:text-stone-900 rounded-xl transition-all"
+            >
+              <Plus className="w-4.5 h-4.5 rotate-45" />
+            </button>
+
+            <div className="space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-650">
+                <Sparkles className="w-6 h-6 animate-pulse" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-xl font-extrabold text-stone-900 tracking-tight flex items-center gap-1.5">
+                  Pro Theme Locked 🔒
+                </h3>
+                <p className="text-xs text-stone-500 leading-relaxed font-light">
+                  You are editing the premium template <strong>{TEMPLATES.find(t => t.id === templateId)?.name || 'Pro theme'}</strong>.
+                </p>
+                <p className="text-xs text-stone-500 leading-relaxed font-light">
+                  To download or deploy this project, please upgrade to FolioForge Pro for a single one-time payment of ₹299.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                onClick={async () => {
+                  setShowUpgradeModal(false);
+                  await handleUpgradeOnly();
+                }}
+                disabled={payLoading}
+                className="flex-1 py-3 bg-indigo-650 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {payLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                Upgrade to Pro
+              </button>
+              <button
+                onClick={() => setShowUpgradeModal(false)}
+                className="px-5 py-3 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}

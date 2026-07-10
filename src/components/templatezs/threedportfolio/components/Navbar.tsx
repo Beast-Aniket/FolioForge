@@ -7,6 +7,7 @@ import { gsap } from "gsap";
 import { ScrollSmoother } from "gsap-trial/ScrollSmoother";
 import "./styles/Navbar.css";
 import { useIsPreview } from "../context/PreviewContext";
+import Link from "next/link";
 
 gsap.registerPlugin(ScrollSmoother, ScrollTrigger);
 export let smoother: ScrollSmoother | null = null;
@@ -21,13 +22,13 @@ const Navbar = () => {
   useEffect(() => {
     if (isPreview) {
       // In preview mode: just bind simple scroll anchors, skip smoother
-      let links = document.querySelectorAll(".header ul a");
+      const links = document.querySelectorAll(".header ul a");
       links.forEach((elem) => {
-        let element = elem as HTMLAnchorElement;
+        const element = elem as HTMLAnchorElement;
         element.addEventListener("click", (e) => {
           e.preventDefault();
-          let target = e.currentTarget as HTMLAnchorElement;
-          let section = target.getAttribute("data-href");
+          const target = e.currentTarget as HTMLAnchorElement;
+          const section = target.getAttribute("data-href");
           if (section) {
             const el = document.querySelector(section);
             if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -50,14 +51,14 @@ const Navbar = () => {
     smoother?.scrollTop(0);
     smoother?.paused(true);
 
-    let links = document.querySelectorAll(".header ul a");
+    const links = document.querySelectorAll(".header ul a");
     links.forEach((elem) => {
-      let element = elem as HTMLAnchorElement;
+      const element = elem as HTMLAnchorElement;
       element.addEventListener("click", (e) => {
         if (window.innerWidth > 1024) {
           e.preventDefault();
-          let elem = e.currentTarget as HTMLAnchorElement;
-          let section = elem.getAttribute("data-href");
+          const elem = e.currentTarget as HTMLAnchorElement;
+          const section = elem.getAttribute("data-href");
           if (section && smoother) {
             smoother.scrollTo(section, true, "top top");
           }
@@ -76,9 +77,9 @@ const Navbar = () => {
   return (
     <>
       <div className="header">
-        <a href="/#" className="navbar-title" data-cursor="disable">
+        <Link href="/#" className="navbar-title" data-cursor="disable">
           {name}
-        </a>
+        </Link>
         {email && (
           <a
             href={`mailto:${email}`}

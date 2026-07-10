@@ -26,26 +26,38 @@ export default function AuthPage() {
     });
   };
 
+  const [actionParam, setActionParam] = useState<string | null>(null);
+
+  // Parse URL search parameters on mount
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      setActionParam(params.get('action'));
+    }
+  }, []);
+
   // Check if user is already logged in
   useEffect(() => {
     const checkUser = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
-        router.push('/dashboard');
+        const nextParam = actionParam ? `?action=${actionParam}` : '';
+        router.push(`/dashboard${nextParam}`);
       }
     };
     checkUser();
-  }, [router]);
+  }, [router, actionParam]);
 
   const handleGoogleLogin = async () => {
     try {
       setLoading(true);
       setError('');
       
+      const nextParam = actionParam ? `?action=${actionParam}` : '';
       const { error: authError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent('/dashboard' + nextParam)}`,
         },
       });
 
@@ -77,7 +89,8 @@ export default function AuthPage() {
 
         if (signInError) throw signInError;
 
-        router.push('/dashboard');
+        const nextParam = actionParam ? `?action=${actionParam}` : '';
+        router.push(`/dashboard${nextParam}`);
       } else {
         // Sign up
         const { error: signUpError } = await supabase.auth.signUp({
