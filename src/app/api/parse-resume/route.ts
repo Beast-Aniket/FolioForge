@@ -107,109 +107,133 @@ ${resumeText}`
         });
       }
 
-      const response = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          contents: [{
-            parts: parts
-          }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                personal: {
+      let response: Response | null = null;
+      let retries = 3;
+      let delay = 1500;
+
+      for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+          response = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              contents: [{
+                parts: parts
+              }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: {
                   type: "OBJECT",
                   properties: {
-                    name: { type: "STRING" },
-                    title: { type: "STRING" },
-                    email: { type: "STRING" },
-                    phone: { type: "STRING" },
-                    location: { type: "STRING" },
-                    bio: { type: "STRING" }
-                  },
-                  required: ["name", "title"]
-                },
-                skills: {
-                  type: "ARRAY",
-                  items: { type: "STRING" }
-                },
-                experience: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      role: { type: "STRING" },
-                      company: { type: "STRING" },
-                      duration: { type: "STRING" },
-                      description: { type: "STRING" }
-                    },
-                    required: ["role", "company", "duration", "description"]
-                  }
-                },
-                projects: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      title: { type: "STRING" },
-                      description: { type: "STRING" },
-                      tech: {
-                        type: "ARRAY",
-                        items: { type: "STRING" }
+                    personal: {
+                      type: "OBJECT",
+                      properties: {
+                        name: { type: "STRING" },
+                        title: { type: "STRING" },
+                        email: { type: "STRING" },
+                        phone: { type: "STRING" },
+                        location: { type: "STRING" },
+                        bio: { type: "STRING" }
                       },
-                      link: { type: "STRING" }
+                      required: ["name", "title"]
                     },
-                    required: ["title", "description"]
-                  }
-                },
-                education: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      degree: { type: "STRING" },
-                      school: { type: "STRING" },
-                      year: { type: "STRING" }
+                    skills: {
+                      type: "ARRAY",
+                      items: { type: "STRING" }
                     },
-                    required: ["degree", "school", "year"]
-                  }
-                },
-                certifications: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      title: { type: "STRING" },
+                    experience: {
+                      type: "ARRAY",
                       items: {
-                        type: "ARRAY",
-                        items: {
-                          type: "OBJECT",
-                          properties: {
-                            name: { type: "STRING" },
-                            issuer: { type: "STRING" },
-                            date: { type: "STRING" }
-                          },
-                          required: ["name"]
-                        }
+                        type: "OBJECT",
+                        properties: {
+                          role: { type: "STRING" },
+                          company: { type: "STRING" },
+                          duration: { type: "STRING" },
+                          description: { type: "STRING" }
+                        },
+                        required: ["role", "company", "duration", "description"]
                       }
                     },
-                    required: ["title", "items"]
-                  }
+                    projects: {
+                      type: "ARRAY",
+                      items: {
+                        type: "OBJECT",
+                        properties: {
+                          title: { type: "STRING" },
+                          description: { type: "STRING" },
+                          tech: {
+                            type: "ARRAY",
+                            items: { type: "STRING" }
+                          },
+                          link: { type: "STRING" }
+                        },
+                        required: ["title", "description"]
+                      }
+                    },
+                    education: {
+                      type: "ARRAY",
+                      items: {
+                        type: "OBJECT",
+                        properties: {
+                          degree: { type: "STRING" },
+                          school: { type: "STRING" },
+                          year: { type: "STRING" }
+                        },
+                        required: ["degree", "school", "year"]
+                      }
+                    },
+                    certifications: {
+                      type: "ARRAY",
+                      items: {
+                        type: "OBJECT",
+                        properties: {
+                          title: { type: "STRING" },
+                          items: {
+                            type: "ARRAY",
+                            items: {
+                              type: "OBJECT",
+                              properties: {
+                                name: { type: "STRING" },
+                                issuer: { type: "STRING" },
+                                date: { type: "STRING" }
+                              },
+                              required: ["name"]
+                            }
+                          }
+                        },
+                        required: ["title", "items"]
+                      }
+                    }
+                  },
+                  required: ["personal", "skills", "experience", "projects", "education"]
                 }
-              },
-              required: ["personal", "skills", "experience", "projects", "education"]
+              }
+            })
+          });
+
+          // Check if we hit an overload (503) or rate limit (429) that we should retry
+          if (response.status === 429 || response.status === 503) {
+            console.warn(`Gemini API returned status ${response.status} (attempt ${attempt}/${retries}). Retrying in ${delay}ms...`);
+            if (attempt < retries) {
+              await new Promise(resolve => setTimeout(resolve, delay));
+              delay *= 2;
+              continue;
             }
           }
-        })
-      });
+          break;
+        } catch (fetchErr) {
+          console.error(`Fetch attempt ${attempt} failed:`, fetchErr);
+          if (attempt === retries) throw fetchErr;
+          await new Promise(resolve => setTimeout(resolve, delay));
+          delay *= 2;
+        }
+      }
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const detailedMsg = errorData.error?.message || 'Failed to parse resume with Gemini';
+      if (!response || !response.ok) {
+        const errorData = response ? await response.json().catch(() => ({})) : {};
+        const detailedMsg = errorData.error?.message || 'Failed to parse resume with Gemini after retries';
         console.error('Gemini API error:', errorData);
         throw new Error(`Gemini API error: ${detailedMsg}`);
       }
