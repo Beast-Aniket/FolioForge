@@ -43,6 +43,7 @@ export default function DashboardPage() {
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [showDeploySuccessModal, setShowDeploySuccessModal] = useState(false);
+  const [parsingStatus, setParsingStatus] = useState<{ active: boolean; stage: string; progress: number } | null>(null);
 
   // Parser helper states
   const [resumeText, setResumeText] = useState('');
@@ -60,6 +61,7 @@ export default function DashboardPage() {
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // 1. Fetch Session & Profile on Load
   useEffect(() => {
@@ -340,13 +342,28 @@ export default function DashboardPage() {
     });
   };
 
+  // Cancel parsing action
+  const handleCancelParsing = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      setParsingStatus(null);
+    }
+  };
+
   // Helper to hydrate parsed resume data into state
   const hydrateFormData = async (text: string) => {
     if (!text.trim()) return;
     try {
+      setParsingStatus({ active: true, stage: "Analyzing resume text content...", progress: 25 });
       showFlash('success', 'Parsing resume with AI...');
-      // Try LLM parser first, falls back to regex if unavailable
-      const parsed = await parseResumeWithLLM(text);
+      
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setParsingStatus({ active: true, stage: "Sending details to Gemini AI parser...", progress: 50 });
+      const parsed = await parseResumeWithLLM(text, undefined, undefined, controller.signal);
+      
+      setParsingStatus({ active: true, stage: "Compiling structure and mapping fields...", progress: 80 });
       setFormData(prev => ({
         ...prev,
         personal: { ...prev.personal, ...parsed.personal },
@@ -357,11 +374,20 @@ export default function DashboardPage() {
         customSections: parsed.customSections && parsed.customSections.length > 0 ? parsed.customSections : prev.customSections,
       }));
       setResumeText('');
+      setParsingStatus({ active: true, stage: "Hydrating workspace templates...", progress: 100 });
+      setTimeout(() => setParsingStatus(null), 800);
       showFlash('success', 'Resume parsed successfully! Form details hydrated.');
       setActiveTab('personal');
-    } catch (err) {
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        showFlash('success', 'Resume parsing process cancelled.');
+        return;
+      }
       console.error('Parse error:', err);
+      setParsingStatus(null);
       showFlash('error', 'Failed to parse resume. Please check the format and try again.');
+    } finally {
+      abortControllerRef.current = null;
     }
   };
 
@@ -377,6 +403,7 @@ export default function DashboardPage() {
 
     if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       try {
+        setParsingStatus({ active: true, stage: "Initializing PDF.js engine...", progress: 10 });
         showFlash('success', 'Extracting text from PDF...');
         
         let pdfjsLib = (window as any).pdfjsLib;
@@ -394,11 +421,13 @@ export default function DashboardPage() {
           pdfjsLib = (window as any).pdfjsLib;
         }
 
+        setParsingStatus({ active: true, stage: "Reading PDF document structure...", progress: 20 });
         const arrayBuffer = await file.arrayBuffer();
         const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
         const pdf = await loadingTask.promise;
         let fullText = '';
         for (let i = 1; i <= pdf.numPages; i++) {
+          setParsingStatus({ active: true, stage: `Extracting text layers from page ${i}/${pdf.numPages}...`, progress: Math.min(20 + i * 10, 40) });
           const page = await pdf.getPage(i);
           const textContent = await page.getTextContent();
           const pageText = textContent.items.map((item: any) => item.str).join(' ');
@@ -406,17 +435,23 @@ export default function DashboardPage() {
         }
 
         if (!fullText.trim()) {
+          setParsingStatus({ active: true, stage: "Scanned PDF detected. Reading as raw base64...", progress: 45 });
           showFlash('success', 'Scanned PDF detected. Converting to visual scan...');
           const reader = new FileReader();
           reader.readAsDataURL(file);
           reader.onload = async () => {
             try {
               const base64Data = (reader.result as string).split(',')[1];
+              setParsingStatus({ active: true, stage: "Gemini Vision OCR parsing visual layout. This may take a moment...", progress: 65 });
               showFlash('success', 'Parsing visual resume using Gemini OCR...');
               
-              // Call parseResumeWithLLM directly with base64 data!
-              const parsed = await parseResumeWithLLM('', base64Data, file.type);
+              const controller = new AbortController();
+              abortControllerRef.current = controller;
               
+              // Call parseResumeWithLLM directly with base64 data!
+              const parsed = await parseResumeWithLLM('', base64Data, file.type, controller.signal);
+              
+              setParsingStatus({ active: true, stage: "Formulating profile blocks and templates...", progress: 90 });
               setFormData(prev => ({
                 ...prev,
                 personal: { ...prev.personal, ...parsed.personal },
@@ -427,30 +462,57 @@ export default function DashboardPage() {
                 customSections: parsed.customSections && parsed.customSections.length > 0 ? parsed.customSections : prev.customSections,
               }));
               
+              setParsingStatus({ active: true, stage: "Done!", progress: 100 });
+              setTimeout(() => setParsingStatus(null), 800);
               showFlash('success', 'Resume parsed visually using Gemini! Form details hydrated.');
               setActiveTab('personal');
             } catch (parseErr: any) {
+              if (parseErr.name === 'AbortError') {
+                showFlash('success', 'Visual scan parsing process cancelled.');
+                return;
+              }
               console.error(parseErr);
+              setParsingStatus(null);
               showFlash('error', parseErr.message || 'Failed to parse visual PDF using Gemini OCR.');
+            } finally {
+              abortControllerRef.current = null;
             }
           };
           reader.onerror = () => {
+            setParsingStatus(null);
             showFlash('error', 'Failed to read PDF file data.');
           };
           return;
         }
 
         // Auto-hydrate form details immediately!
+        setParsingStatus({ active: true, stage: "Connecting to Gemini text parsing core...", progress: 60 });
         hydrateFormData(fullText);
       } catch (err) {
         console.error(err);
+        setParsingStatus(null);
         showFlash('error', 'Failed to extract text from PDF file.');
       }
     } else {
       const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        hydrateFormData(text);
+      reader.onload = async (event) => {
+        try {
+          const text = event.target?.result as string;
+          if (file.name.endsWith('.json')) {
+            setParsingStatus({ active: true, stage: "Importing JSON profile details...", progress: 50 });
+            const data = JSON.parse(text);
+            setFormData(prev => ({ ...prev, ...data }));
+            setParsingStatus({ active: true, stage: "Done!", progress: 100 });
+            setTimeout(() => setParsingStatus(null), 800);
+            showFlash('success', 'JSON resume schema loaded directly!');
+            setActiveTab('personal');
+          } else {
+            hydrateFormData(text);
+          }
+        } catch (err) {
+          setParsingStatus(null);
+          showFlash('error', 'Failed to parse file content.');
+        }
       };
       reader.readAsText(file);
     }
@@ -1474,6 +1536,38 @@ export default function DashboardPage() {
                         <h4 className="font-bold text-base text-stone-900 font-sans">Import Details</h4>
                         <p className="text-xs text-stone-450 font-sans">Load your details automatically from a text dump.</p>
                       </div>
+
+                      {/* Parsing Status Progress Bar */}
+                      {parsingStatus && parsingStatus.active && (
+                        <div className="bg-indigo-50/20 border border-indigo-100 p-5 rounded-2xl space-y-4 animate-fade-in relative overflow-hidden">
+                          <div className="flex justify-between items-center text-xs font-mono">
+                            <span className="text-indigo-650 font-bold flex items-center gap-2">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
+                              {parsingStatus.stage}
+                            </span>
+                            <span className="text-indigo-655 font-bold font-mono">{parsingStatus.progress}%</span>
+                          </div>
+                          
+                          <div className="w-full bg-stone-100 h-2.5 rounded-full overflow-hidden border border-stone-200/50">
+                            <div 
+                              className="bg-gradient-to-r from-indigo-500 to-indigo-650 h-full transition-all duration-500 rounded-full" 
+                              style={{ width: `${parsingStatus.progress}%` }}
+                            />
+                          </div>
+
+                          <div className="flex justify-between items-center pt-1">
+                            <p className="text-[9px] font-mono text-stone-400">
+                              OCR scan operations may take up to 20-30 seconds.
+                            </p>
+                            <button
+                              onClick={handleCancelParsing}
+                              className="px-2.5 py-1 hover:bg-red-550 border border-red-200 text-red-650 font-bold text-[10px] rounded-lg transition-all"
+                            >
+                              Cancel Process
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* PDF upload mock */}
                       <div className="border border-dashed border-stone-300 rounded-2xl p-6 text-center space-y-4 hover:border-stone-450 transition-colors relative">
