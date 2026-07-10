@@ -32,7 +32,11 @@ interface ParsedResume {
  * Call LLM API to parse resume text
  * Falls back to regex parser if LLM is unavailable
  */
-export async function parseResumeWithLLM(resumeText: string): Promise<Partial<PortfolioDetails>> {
+export async function parseResumeWithLLM(
+  resumeText: string,
+  fileBase64?: string,
+  fileType?: string
+): Promise<Partial<PortfolioDetails>> {
   try {
     // Try to use LLM for intelligent parsing
     const response = await fetch('/api/parse-resume', {
@@ -40,12 +44,12 @@ export async function parseResumeWithLLM(resumeText: string): Promise<Partial<Po
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ resumeText }),
+      body: JSON.stringify({ resumeText, fileBase64, fileType }),
     });
 
     if (!response.ok) {
       console.warn('LLM parser failed, falling back to regex parser');
-      return parseResumeWithRegex(resumeText);
+      return resumeText ? parseResumeWithRegex(resumeText) : {};
     }
 
     const parsed = await response.json();
@@ -53,7 +57,7 @@ export async function parseResumeWithLLM(resumeText: string): Promise<Partial<Po
   } catch (error) {
     console.error('Error calling LLM parser:', error);
     // Fallback to regex parser
-    return parseResumeWithRegex(resumeText);
+    return resumeText ? parseResumeWithRegex(resumeText) : {};
   }
 }
 

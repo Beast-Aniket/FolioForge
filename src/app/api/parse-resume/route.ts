@@ -48,12 +48,12 @@ interface ParsedData {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: ParseRequest = await request.json();
-    const { resumeText } = body;
+    const body = await request.json();
+    const { resumeText, fileBase64, fileType } = body;
 
-    if (!resumeText || typeof resumeText !== 'string') {
+    if ((!resumeText || typeof resumeText !== 'string') && !fileBase64) {
       return NextResponse.json(
-        { error: 'Invalid resume text provided' },
+        { error: 'Invalid resume text or file provided' },
         { status: 400 }
       );
     }
@@ -71,17 +71,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!geminiKey && fileBase64) {
+      return NextResponse.json(
+        { error: 'Multimodal scanned PDF parsing is only supported using the Google Gemini API integration.' },
+        { status: 400 }
+      );
+    }
+
     let parsed: ParsedData;
 
     if (geminiKey) {
       // 1. Google Gemini AI REST Integration (Free Tier)
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
       
-      const prompt = `You are an expert resume parser. Extract structured data from the provided resume text. 
+      let parts: any[] = [];
+      if (fileBase64) {
+        parts.push({
+          inlineData: {
+            mimeType: fileType || 'application/pdf',
+            data: fileBase64
+          }
+        });
+        parts.push({
+          text: `You are an expert resume parser. Extract structured data from the provided resume document. 
+Perform visual text extraction (OCR) if the PDF is scanned or image-only.
+Do NOT summarize or shorten job descriptions or project text; extract all details, accomplishments, tasks, metrics, and bullet points comprehensively from the document to populate a highly detailed professional portfolio.`
+        });
+      } else {
+        parts.push({
+          text: `You are an expert resume parser. Extract structured data from the provided resume text. 
 Do NOT summarize or shorten job descriptions or project text; extract all details, accomplishments, tasks, metrics, and bullet points comprehensively from the text to populate a highly detailed professional portfolio.
 
 Resume Text to Parse:
-${resumeText}`;
+${resumeText}`
+        });
+      }
 
       const response = await fetch(geminiUrl, {
         method: 'POST',
@@ -90,7 +114,7 @@ ${resumeText}`;
         },
         body: JSON.stringify({
           contents: [{
-            parts: [{ text: prompt }]
+            parts: parts
           }],
           generationConfig: {
             responseMimeType: "application/json",

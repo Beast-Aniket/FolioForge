@@ -405,7 +405,37 @@ export default function DashboardPage() {
         }
 
         if (!fullText.trim()) {
-          showFlash('error', 'No text could be extracted from this PDF. It might be scanned or empty.');
+          showFlash('success', 'Scanned PDF detected. Converting to visual scan...');
+          const reader = new FileReader();
+          reader.readAsDataURL(file);
+          reader.onload = async () => {
+            try {
+              const base64Data = (reader.result as string).split(',')[1];
+              showFlash('success', 'Parsing visual resume using Gemini OCR...');
+              
+              // Call parseResumeWithLLM directly with base64 data!
+              const parsed = await parseResumeWithLLM('', base64Data, file.type);
+              
+              setFormData(prev => ({
+                ...prev,
+                personal: { ...prev.personal, ...parsed.personal },
+                skills: parsed.skills && parsed.skills.length > 0 ? parsed.skills : prev.skills,
+                experience: parsed.experience && parsed.experience.length > 0 ? parsed.experience : prev.experience,
+                projects: parsed.projects && parsed.projects.length > 0 ? parsed.projects : prev.projects,
+                education: parsed.education && parsed.education.length > 0 ? parsed.education : prev.education,
+                customSections: parsed.customSections && parsed.customSections.length > 0 ? parsed.customSections : prev.customSections,
+              }));
+              
+              showFlash('success', 'Resume parsed visually using Gemini! Form details hydrated.');
+              setActiveTab('personal');
+            } catch (parseErr) {
+              console.error(parseErr);
+              showFlash('error', 'Failed to parse visual PDF using Gemini OCR.');
+            }
+          };
+          reader.onerror = () => {
+            showFlash('error', 'Failed to read PDF file data.');
+          };
           return;
         }
 
