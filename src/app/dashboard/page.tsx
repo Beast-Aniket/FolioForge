@@ -428,9 +428,9 @@ export default function DashboardPage() {
               
               showFlash('success', 'Resume parsed visually using Gemini! Form details hydrated.');
               setActiveTab('personal');
-            } catch (parseErr) {
+            } catch (parseErr: any) {
               console.error(parseErr);
-              showFlash('error', 'Failed to parse visual PDF using Gemini OCR.');
+              showFlash('error', parseErr.message || 'Failed to parse visual PDF using Gemini OCR.');
             }
           };
           reader.onerror = () => {
