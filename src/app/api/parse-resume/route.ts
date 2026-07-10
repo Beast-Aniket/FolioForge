@@ -325,10 +325,10 @@ Return a JSON object with the following structure:
     const cleanedData = cleanParsedData(parsed);
 
     return NextResponse.json(cleanedData);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Resume parsing error:', error);
     return NextResponse.json(
-      { error: 'Failed to parse resume' },
+      { error: `Failed to parse resume: ${error.message || error}` },
       { status: 500 }
     );
   }
