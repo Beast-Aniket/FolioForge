@@ -42,6 +42,7 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<'template' | 'import' | 'personal' | 'skills' | 'experience' | 'projects' | 'education' | 'custom'>('template');
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [showDeploySuccessModal, setShowDeploySuccessModal] = useState(false);
 
   // Parser helper states
   const [resumeText, setResumeText] = useState('');
@@ -815,9 +816,56 @@ export default function DashboardPage() {
 
       if (error) throw error;
       setIsPublished(true);
+      setShowDeploySuccessModal(true);
       showFlash('success', 'Your portfolio has been compiled and deployed live!');
     } catch (err: any) {
       showFlash('error', err.message || 'Deployment failed.');
+    } finally {
+      setSaveLoading(false);
+    }
+  };
+
+  // Unpublish / Take portfolio offline
+  const handleUnpublish = async () => {
+    if (!window.confirm("Are you sure you want to take your portfolio offline? This will unpublish it from the live link.")) {
+      return;
+    }
+    try {
+      setSaveLoading(true);
+      const { error } = await supabase
+        .from('portfolios')
+        .update({ is_published: false })
+        .eq('user_id', session.user.id);
+
+      if (error) throw error;
+      setIsPublished(false);
+      showFlash('success', 'Your portfolio has been taken offline successfully.');
+    } catch (err: any) {
+      showFlash('error', err.message || 'Unpublish failed.');
+    } finally {
+      setSaveLoading(false);
+    }
+  };
+
+  // Delete portfolio completely
+  const handleDeletePortfolio = async () => {
+    if (!window.confirm("Are you sure you want to delete your portfolio completely? This will delete all customized sections and details forever!")) {
+      return;
+    }
+    try {
+      setSaveLoading(true);
+      const { error } = await supabase
+        .from('portfolios')
+        .delete()
+        .eq('user_id', session.user.id);
+
+      if (error) throw error;
+      setIsPublished(false);
+      setUsername('');
+      setFormData(DEFAULT_PORTFOLIO_DATA);
+      showFlash('success', 'Your portfolio data has been completely deleted.');
+    } catch (err: any) {
+      showFlash('error', err.message || 'Deletion failed.');
     } finally {
       setSaveLoading(false);
     }
@@ -1240,6 +1288,78 @@ export default function DashboardPage() {
                             Thank you for supporting FolioForge! You have full lifetime access to all 13 premium templates, static code downloading, direct hosting, and AI import features.
                           </p>
                         </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Deployment Node Manager inside My Account */}
+                  <div className="light-card p-8 rounded-3xl space-y-6 bg-white border border-stone-200">
+                    <div className="space-y-1.5 text-left">
+                      <span className="text-xs font-mono font-bold text-stone-400">DEPLOYMENT MANAGER</span>
+                      <h3 className="text-lg font-bold text-stone-900 font-sans">Active Deployment</h3>
+                      <p className="text-xs text-stone-505 leading-normal font-light">Manage your live public portfolio website configuration node.</p>
+                    </div>
+
+                    {isPublished && username ? (
+                      <div className="p-5 bg-stone-50/50 border border-stone-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                        <div className="space-y-2 text-left">
+                          <h4 className="font-bold text-sm text-stone-900">{formData.personal?.name || 'My Portfolio'}</h4>
+                          <p className="text-xs font-mono text-indigo-650 font-medium flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+                            <span>LIVE AT //</span>
+                            <a href={`/p/${username}`} target="_blank" className="underline font-bold hover:text-indigo-850">
+                              /p/{username}
+                            </a>
+                          </p>
+                          <span className="inline-block text-[8px] font-bold font-mono px-2 py-0.5 bg-stone-100 border border-stone-200 text-stone-600 rounded-full uppercase">
+                            {TEMPLATES.find(t => t.id === templateId)?.name || 'Theme'}
+                          </span>
+                        </div>
+                        <div className="flex gap-2 w-full sm:w-auto">
+                          <button
+                            onClick={() => {
+                              setShowWorkspace(true);
+                              setActiveTab('personal');
+                            }}
+                            className="flex-1 sm:flex-initial px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl shadow transition-colors flex items-center justify-center gap-1.5"
+                          >
+                            <User className="w-3.5 h-3.5" /> Edit
+                          </button>
+                          <button
+                            onClick={handleUnpublish}
+                            disabled={saveLoading}
+                            className="flex-1 sm:flex-initial px-4 py-2 bg-white border border-red-200 hover:bg-red-50 text-red-650 font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            Unpublish
+                          </button>
+                          <button
+                            onClick={handleDeletePortfolio}
+                            disabled={saveLoading}
+                            className="p-2 border border-stone-200 hover:border-red-200 text-stone-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all flex items-center justify-center"
+                            title="Delete completely"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-5 border border-dashed border-stone-200 rounded-2xl text-center space-y-3">
+                        <Globe className="w-8 h-8 text-stone-300 mx-auto" />
+                        <div>
+                          <h4 className="font-bold text-xs text-stone-900">No Active Website Deployment</h4>
+                          <p className="text-[10px] text-stone-450 leading-relaxed mt-1">
+                            Deploy your portfolio details to generate a unique public sharing link slug.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setShowWorkspace(true);
+                            setActiveTab('template');
+                          }}
+                          className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-[10px] font-bold text-stone-700 rounded-xl transition-all inline-flex items-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Deploy Portfolio
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2076,6 +2196,63 @@ export default function DashboardPage() {
                 className="px-5 py-3 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
               >
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Deploy Success Modal */}
+      {showDeploySuccessModal && (
+        <div className="fixed inset-0 z-[100001] bg-slate-950/75 backdrop-blur-md flex justify-center items-center p-6 animate-fade-in">
+          <div className="w-full max-w-md bg-white border border-stone-200 rounded-3xl p-8 relative shadow-2xl flex flex-col space-y-6 text-left animate-slide-up">
+            <button
+              onClick={() => setShowDeploySuccessModal(false)}
+              className="absolute top-4 right-4 p-1.5 hover:bg-stone-100 text-stone-400 hover:text-stone-900 rounded-xl transition-all"
+            >
+              <Plus className="w-4.5 h-4.5 rotate-45" />
+            </button>
+
+            <div className="space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-650">
+                <CheckCircle className="w-6 h-6 animate-bounce" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-xl font-extrabold text-stone-900 tracking-tight">
+                  Portfolio Deployed Live! 🚀
+                </h3>
+                <p className="text-xs text-stone-500 leading-relaxed font-light">
+                  Your professional developer portfolio has been compiled and is now live on the internet!
+                </p>
+                <div className="bg-stone-50 border border-stone-200 p-3.5 rounded-2xl flex items-center justify-between gap-4 mt-2">
+                  <span className="text-xs font-mono text-indigo-650 font-bold truncate">
+                    folio-forge-pi.vercel.app/p/{username}
+                  </span>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(`https://folio-forge-pi.vercel.app/p/${username}`);
+                      showFlash('success', 'Copied deployed link to clipboard!');
+                    }}
+                    className="px-2.5 py-1.5 bg-white border border-stone-200 hover:border-stone-400 text-stone-650 font-bold text-[10px] rounded-lg transition-all whitespace-nowrap"
+                  >
+                    Copy Link
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <a
+                href={`/p/${username}`}
+                target="_blank"
+                className="flex-1 py-3 bg-stone-950 hover:bg-stone-850 text-white font-bold text-center text-xs rounded-xl shadow-md transition-all inline-block"
+              >
+                Visit Portfolio
+              </a>
+              <button
+                onClick={() => setShowDeploySuccessModal(false)}
+                className="px-6 py-3 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>
