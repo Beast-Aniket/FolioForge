@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     if (geminiKey) {
       // 1. Google Gemini AI REST Integration (Free Tier)
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${geminiKey}`;
       
       let parts: any[] = [];
       if (fileBase64) {
