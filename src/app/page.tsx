@@ -510,7 +510,7 @@ export default function LandingPage() {
       {/* Footer */}
       <footer className="border-t border-stone-200 bg-stone-50 py-12 text-xs text-stone-500 font-mono">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-6">
-          <div>&copy; {new Date().getFullYear()} FolioForge. All rights reserved.</div>
+          <div className="flex items-center gap-3">&copy; {new Date().getFullYear()} FolioForge. All rights reserved. · Made in India 🇮🇳</div>
           <div className="flex gap-6 text-stone-400">
             <a href="#" className="hover:text-stone-900 transition-colors">Privacy</a>
             <a href="#" className="hover:text-stone-900 transition-colors">Terms of Service</a>
