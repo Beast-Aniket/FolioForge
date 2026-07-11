@@ -44,6 +44,13 @@ export default function DashboardPage() {
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [showDeploySuccessModal, setShowDeploySuccessModal] = useState(false);
   const [parsingStatus, setParsingStatus] = useState<{ active: boolean; stage: string; progress: number } | null>(null);
+  const [currentHost, setCurrentHost] = useState('folioforge.site');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCurrentHost(window.location.host);
+    }
+  }, []);
 
   // Parser helper states
   const [resumeText, setResumeText] = useState('');
@@ -1250,7 +1257,7 @@ export default function DashboardPage() {
                     <div className="light-card p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 max-w-md bg-gradient-to-tr from-white via-white to-indigo-50/25">
                       <div className="space-y-2">
                         <h4 className="font-bold text-stone-900 text-base">{formData.personal.name}</h4>
-                        <p className="text-xs font-mono text-stone-505 font-light">LIVE LINK // <a href={`/p/${username}`} target="_blank" className="text-indigo-600 underline">/p/{username}</a></p>
+                        <p className="text-xs font-mono text-stone-505 font-light">LIVE LINK // <a href={`/p/${username}`} target="_blank" className="text-indigo-600 underline">{currentHost}/p/{username}</a></p>
                         <span className="inline-block text-[9px] font-bold font-mono px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-650 rounded-full uppercase">
                           {TEMPLATES.find(t => t.id === templateId)?.name || 'Theme'}
                         </span>
@@ -1370,7 +1377,7 @@ export default function DashboardPage() {
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
                             <span>LIVE AT //</span>
                             <a href={`/p/${username}`} target="_blank" className="underline font-bold hover:text-indigo-850">
-                              /p/{username}
+                              {currentHost}/p/{username}
                             </a>
                           </p>
                           <span className="inline-block text-[8px] font-bold font-mono px-2 py-0.5 bg-stone-100 border border-stone-200 text-stone-600 rounded-full uppercase">
@@ -2181,7 +2188,7 @@ export default function DashboardPage() {
 
                     {/* Slug Domain setting */}
                     <div className="flex items-center gap-1.5 bg-white border border-stone-200 px-3 py-1.5 rounded-xl max-w-xs shadow-sm">
-                      <span className="text-[10px] font-mono text-stone-400">folioforge.site/p/</span>
+                      <span className="text-[10px] font-mono text-stone-400">{currentHost}/p/</span>
                       <input
                         type="text"
                         placeholder="slug"
@@ -2319,11 +2326,11 @@ export default function DashboardPage() {
                 </p>
                 <div className="bg-stone-50 border border-stone-200 p-3.5 rounded-2xl flex items-center justify-between gap-4 mt-2">
                   <span className="text-xs font-mono text-indigo-650 font-bold truncate">
-                    folio-forge-pi.vercel.app/p/{username}
+                    {currentHost}/p/{username}
                   </span>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(`https://folio-forge-pi.vercel.app/p/${username}`);
+                      navigator.clipboard.writeText(`${window.location.origin}/p/${username}`);
                       showFlash('success', 'Copied deployed link to clipboard!');
                     }}
                     className="px-2.5 py-1.5 bg-white border border-stone-200 hover:border-stone-400 text-stone-650 font-bold text-[10px] rounded-lg transition-all whitespace-nowrap"

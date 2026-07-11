@@ -35,7 +35,8 @@ interface ParsedResume {
 export async function parseResumeWithLLM(
   resumeText: string,
   fileBase64?: string,
-  fileType?: string
+  fileType?: string,
+  signal?: AbortSignal
 ): Promise<Partial<PortfolioDetails>> {
   try {
     // Try to use LLM for intelligent parsing
@@ -45,6 +46,7 @@ export async function parseResumeWithLLM(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ resumeText, fileBase64, fileType }),
+      signal,
     });
 
     if (!response.ok) {
