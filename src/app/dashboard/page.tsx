@@ -869,22 +869,55 @@ export default function DashboardPage() {
       showFlash('error', 'Please supply a unique username slug for deployment.');
       return;
     }
+
+    const cleanUsername = username.toLowerCase().replace(/[^a-zA-Z0-9-]/g, '');
+
     try {
       setSaveLoading(true);
-      const { error } = await supabase
-        .from('portfolios')
-        .upsert({
-          user_id: session.user.id,
-          username: username.toLowerCase().replace(/[^a-zA-Z0-9-]/g, ''),
-          template_id: templateId,
-          theme_config: {},
-          details: formData,
-          is_published: true,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'user_id' });
 
-      if (error) throw error;
+      // Check if this user already has a portfolio row
+      const { data: existing } = await supabase
+        .from('portfolios')
+        .select('id')
+        .eq('user_id', session.user.id)
+        .maybeSingle();
+
+      let dbError;
+
+      if (existing?.id) {
+        // UPDATE existing row (avoids username unique constraint collision)
+        const { error } = await supabase
+          .from('portfolios')
+          .update({
+            username: cleanUsername,
+            template_id: templateId,
+            theme_config: {},
+            details: formData,
+            is_published: true,
+            updated_at: new Date().toISOString()
+          })
+          .eq('user_id', session.user.id);
+        dbError = error;
+      } else {
+        // INSERT a fresh row
+        const { error } = await supabase
+          .from('portfolios')
+          .insert({
+            user_id: session.user.id,
+            username: cleanUsername,
+            template_id: templateId,
+            theme_config: {},
+            details: formData,
+            is_published: true,
+            updated_at: new Date().toISOString()
+          });
+        dbError = error;
+      }
+
+      if (dbError) throw dbError;
+
       setIsPublished(true);
+      setUsername(cleanUsername);
       setShowDeploySuccessModal(true);
       showFlash('success', 'Your portfolio has been compiled and deployed live!');
     } catch (err: any) {
